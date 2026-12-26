@@ -64,10 +64,9 @@
       overflow: visible;
     }
 
-    /* Orbit container centered in the 300x300 SVG */
+    /* Rotate around SVG user-space origin (0, 0), matching the r="95" track */
     .orbit {
-      transform-box: fill-box;
-      transform-origin: 0 0;
+      transform-origin: 0px 0px;
       animation: spin var(--duration, 4s) linear infinite;
       animation-play-state: paused;
     }
@@ -78,6 +77,8 @@
 
     /* Gentle scurrying bounce on the mouse */
     .mouse-body {
+      transform-box: fill-box;
+      transform-origin: center;
       animation: scurry 0.24s ease-in-out infinite alternate;
       animation-play-state: paused;
     }
