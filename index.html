@@ -175,9 +175,7 @@
 
         <!-- Rotating mouse group -->
         <g id="mouseOrbit" transform="rotate(0)">
-          <!-- Translate to top of circle (0, -95) and apply jump lift (-jumpHeight) -->
           <g id="mousePosition" transform="translate(0, -95)">
-            <!-- Scale slightly during jump to show height -->
             <g id="mouseJumpScale" transform="scale(1)">
               <g id="mouseScurry" transform="translate(0, 0) rotate(0)">
                 <!-- Pink tail -->
@@ -226,5 +224,148 @@
   </main>
 
   <script>
-    const RADIUS = 95;
-    const ESCAPE_GOAL = 10;
+    (function () {
+      const RADIUS = 95;
+      const ESCAPE_GOAL = 10;
+      const ANGULAR_SPEED_DEG_PER_SEC = 105;
+      const JUMP_DURATION = 0.55;
+      const MAX_JUMP_HEIGHT = 26;
+      const TICK_MS = 16;
+
+      const stage = document.getElementById("stage");
+      const playBtn = document.getElementById("playBtn");
+      const jumpBtn = document.getElementById("jumpBtn");
+      const restartBtn = document.getElementById("restartBtn");
+      const statusText = document.getElementById("statusText");
+      const escapedCountEl = document.getElementById("escapedCount");
+      const clearedCountEl = document.getElementById("clearedCount");
+      const obstaclesLayer = document.getElementById("obstaclesLayer");
+      const mouseOrbit = document.getElementById("mouseOrbit");
+      const mousePosition = document.getElementById("mousePosition");
+      const mouseJumpScale = document.getElementById("mouseJumpScale");
+      const mouseScurry = document.getElementById("mouseScurry");
+      const exitGate = document.getElementById("exitGate");
+
+      let running = false;
+      let gameOver = false;
+      let angle = 0;
+      let jumpProgress = -1; // -1 = grounded, 0..1 = in air
+      let cleared = 0;
+      let obstacles = [];
+      let spawnCooldown = 0.5;
+      let nextId = 1;
+      let clockSec = 0;
+      let timerId = null;
+
+      function normalizeAngle(deg) {
+        return ((deg % 360) + 360) % 360;
+      }
+
+      function angularDistance(a, b) {
+        let diff = normalizeAngle(b) - normalizeAngle(a);
+        if (diff > 180) diff -= 360;
+        if (diff < -180) diff += 360;
+        return diff;
+      }
+
+      function createObstacleElement(type) {
+        const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+
+        if (type === "block") {
+          const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+          rect.setAttribute("x", "-8");
+          rect.setAttribute("y", "-9");
+          rect.setAttribute("width", "16");
+          rect.setAttribute("height", "16");
+          rect.setAttribute("rx", "3");
+          rect.setAttribute("fill", "#c9463b");
+          rect.setAttribute("stroke", "#8f2c24");
+          rect.setAttribute("stroke-width", "1.5");
+          g.appendChild(rect);
+        } else {
+          const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+          poly.setAttribute("points", "0,-12 -9,7 9,7");
+          poly.setAttribute("fill", "#d97742");
+          poly.setAttribute("stroke", "#8f4922");
+          poly.setAttribute("stroke-width", "1.5");
+          g.appendChild(poly);
+        }
+
+        obstaclesLayer.appendChild(g);
+        return g;
+      }
+
+      function spawnObstacle() {
+        const offset = 65 + Math.random() * 65;
+        const obsAngle = normalizeAngle(angle + offset);
+        const tooClose = obstacles.some((o) => Math.abs(angularDistance(o.angle, obsAngle)) < 35);
+        if (tooClose) return;
+
+        const type = Math.random() < 0.5 ? "block" : "spike";
+        const el = createObstacleElement(type);
+        el.setAttribute("transform", `rotate(${obsAngle}) translate(0, ${-RADIUS})`);
+
+        obstacles.push({
+          id: nextId++,
+          angle: obsAngle,
+          passed: false,
+          el
+        });
+      }
+
+      function renderMouse(jumpHeight) {
+        mouseOrbit.setAttribute("transform", `rotate(${angle.toFixed(2)})`);
+        mousePosition.setAttribute("transform", `translate(0, ${(-RADIUS + jumpHeight * 0.45).toFixed(2)})`);
+
+        const jumpRatio = jumpHeight / MAX_JUMP_HEIGHT;
+        const scale = 1 + jumpRatio * 0.32;
+        mouseJumpScale.setAttribute("transform", `scale(${scale.toFixed(3)})`);
+
+        if (running && jumpHeight <= 0.1) {
+          const bob = Math.sin(clockSec * 24) * 1.6;
+          const tilt = Math.cos(clockSec * 24) * 2.5;
+          mouseScurry.setAttribute("transform", `translate(0, ${bob.toFixed(2)}) rotate(${tilt.toFixed(2)})`);
+        } else {
+          mouseScurry.setAttribute("transform", "translate(0, 0) rotate(0)");
+        }
+      }
+
+      function step(dt) {
+        clockSec += dt;
+        let jumpHeight = 0;
+
+        if (running && !gameOver) {
+          angle = normalizeAngle(angle + ANGULAR_SPEED_DEG_PER_SEC * dt);
+
+          if (jumpProgress >= 0) {
+            jumpProgress += dt / JUMP_DURATION;
+            if (jumpProgress >= 1) {
+              jumpProgress = -1;
+              jumpHeight = 0;
+            } else {
+              jumpHeight = Math.sin(jumpProgress * Math.PI) * MAX_JUMP_HEIGHT;
+            }
+          }
+
+          spawnCooldown -= dt;
+          if (spawnCooldown <= 0 && obstacles.length < 4) {
+            spawnObstacle();
+            spawnCooldown = 0.95 + Math.random() * 0.55;
+          }
+
+          const remaining = [];
+          for (const obs of obstacles) {
+            const delta = angularDistance(angle, obs.angle);
+            const inDangerZone = Math.abs(delta) < 11;
+
+            if (inDangerZone && jumpHeight < 10) {
+              setGameOver(false);
+              remaining.push(obs);
+              continue;
+            }
+
+            if (!obs.passed && delta < -12 && delta > -90) {
+              obs.passed = true;
+              cleared += 1;
+              clearedCountEl.textContent = String(cleared);
+              escapedCountEl
